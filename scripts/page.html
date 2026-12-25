@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>check</title>
+<body>
+<script>
+(() => {
+  let state = null, pending = null, seq = 0; const acted = {}, log = [];
+  const plain = (v) => {
+    if (v === undefined) return 'undefined';
+    if (v === null || ['boolean', 'number', 'string'].includes(typeof v)) return v;
+    if (v instanceof Error || v instanceof DOMException) return String(v);
+    try { return JSON.stringify(v); } catch (e) { return String(v); }
+  };
+  const centre = (el) => { const r = el.getBoundingClientRect(); return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)}; };
+  const point = (p) => p instanceof Element ? centre(p) : {x: p[0], y: p[1]};
+  const move = (p, duration = 50) => ({type: 'pointerMove', duration, origin: 'viewport', ...point(p)});
+  const t = {
+    log: (...a) => { log.push(a.map(plain).join(' ')); },
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    frame: () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    event: (target, type, ms = 5000) => new Promise((ok, no) => { target.addEventListener(type, ok, {once: true}); setTimeout(() => no(new Error('no ' + type + ' event in ' + ms + ' ms')), ms); }),
+    until: async (f, ms = 5000) => { const end = performance.now() + ms; while (performance.now() < end) { const v = await f(); if (v) return v; await t.sleep(50); } return false; },
+    html: (s) => { const d = document.createElement('div'); d.innerHTML = s; document.body.append(d); return d.firstElementChild; },
+    // A URL that returns exactly this response. {type, body, status, delay (ms), id (for hits), headers: [[name, value]]}
+    url: (o = {}) => '/echo?' + new URLSearchParams(Object.entries(o).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : v])),
+    hits: async (id) => (await fetch('/hits?id=' + encodeURIComponent(id))).json(),
+    // Trusted input through WebDriver.
+    actions: (list) => new Promise((ok, no) => { const id = ++seq; acted[id] = (e) => e ? no(new Error('input failed: ' + e)) : ok(); pending = {id, actions: list}; }),
+    // A picture of the viewport: at(x, y) gives [r, g, b, a] at a CSS pixel.
+    pixels: async () => {
+      await t.frame();
+      const png = await new Promise((ok, no) => { const id = ++seq; acted[id] = (e, v) => e ? no(new Error('screenshot failed: ' + e)) : ok(v); pending = {id, screenshot: true}; });
+      const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0); const k = img.width / innerWidth;
+      return {at: (x, y) => [...g.getImageData(Math.floor(x * k), Math.floor(y * k), 1, 1).data], scale: k};
+    },
+    click: (p) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(p), {type: 'pointerDown', button: 0}, {type: 'pointerUp', button: 0}]}]),
+    move: (p) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(p)]}]),
+    drag: (...stops) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(stops[0]), {type: 'pointerDown', button: 0}, {type: 'pause', duration: 200}, ...stops.slice(1).map((p) => move(p, 300)), {type: 'pause', duration: 200}, {type: 'pointerUp', button: 0}]}]),
+    keys: (s) => t.actions([{type: 'key', id: 'keyboard', actions: [...s].flatMap((c) => [{type: 'keyDown', value: c}, {type: 'keyUp', value: c}])}]),
+  };
+  window.__poll = () => { if (state) return state; if (pending) { const p = pending; pending = null; return p; } return null; };
+  window.__acted = (id, err, value) => { const f = acted[id]; delete acted[id]; if (f) f(err, value); };
+  window.__start = (js) => {
+    const finish = (value, error) => { state = {done: true, value: error ? null : plain(value), error: error || null, log}; };
+    const AsyncFunction = (async () => {}).constructor;
+    try { new AsyncFunction('t', js)(t).then((v) => finish(v), (e) => finish(null, String(e && e.name ? e.name + ': ' + e.message : e))); }
+    catch (e) { finish(null, 'does not compile: ' + e); }
+  };
+})();
+</script>

@@ -1,0 +1,37 @@
+name: checks
+run-name: checks ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      checks: {description: "gzip+base64 of a JSON list of {key, name, js}", required: true, type: string}
+      tag: {description: "label for this run", required: false, type: string}
+permissions: {}
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: tp, mode: tp, channel: tp}
+          - {name: stable, mode: stable-update, channel: stable}
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - name: Sample media
+        run: |
+          git init -q collector && cd collector
+          git fetch -q --depth 1 https://github.com/openwebdocs/mdn-bcd-collector a15c9b82d31e5985775d8f52b1b26418c7b426cf && git checkout -q FETCH_HEAD
+      - name: Set up the browser
+        run: bash scripts/setup.sh ${{ matrix.mode }}
+      - name: Run
+        env:
+          CHECKS: ${{ inputs.checks }}
+          STATIC: ${{ github.workspace }}/collector/static
+        run: |
+          mkdir -p out && printf %s "$CHECKS" | base64 -d | gunzip > checks.json
+          python3 scripts/checks.py ${{ matrix.channel }} checks.json out/${{ matrix.name }}.json
+      - uses: actions/upload-artifact@v7
+        with: {name: "checks-${{ matrix.name }}", path: out, if-no-files-found: error, retention-days: 30}

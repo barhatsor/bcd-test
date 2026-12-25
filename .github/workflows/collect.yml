@@ -1,0 +1,44 @@
+name: collect
+run-name: collect
+on:
+  workflow_dispatch:
+permissions: {}
+env:
+  COLLECTOR_REPO: https://github.com/openwebdocs/mdn-bcd-collector
+  COLLECTOR_SHA: a15c9b82d31e5985775d8f52b1b26418c7b426cf
+jobs:
+  collect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: tp, os: macos-26, mode: tp, channel: tp}
+          - {name: stable-newest, os: macos-26, mode: stable-update, channel: stable}
+          - {name: stable-image, os: macos-26, mode: stable, channel: stable}
+          - {name: stable-macos27, os: xcode-27, mode: stable, channel: stable}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v7
+        with: {node-version: 26}
+      - name: Build the collector
+        env: {PUPPETEER_SKIP_DOWNLOAD: "1"}
+        run: |
+          git init -q collector && cd collector
+          git fetch -q --depth 1 "$COLLECTOR_REPO" "$COLLECTOR_SHA" && git checkout -q FETCH_HEAD
+          npm ci --ignore-scripts --no-audit --no-fund >/dev/null
+          cp secrets.sample.json secrets.json   # placeholders only; nothing is exported anywhere
+          npx tsx test-builder/index.ts & npx tsx prepare-resources.ts & wait
+          ls -la tests.json generated
+      - name: Set up the browser
+        run: bash scripts/setup.sh ${{ matrix.mode }}
+      - name: Run
+        run: |
+          (cd collector && npx tsx app.ts --https-cert=/tmp/cert/cert.pem --https-key=/tmp/cert/key.pem --https-port=8443 > /tmp/collector.log 2>&1 &)
+          for i in $(seq 60); do curl -sfk -o /dev/null https://localhost:8443/ && break; sleep 1; done
+          mkdir -p out && python3 scripts/collect.py ${{ matrix.channel }} out/${{ matrix.name }}.json || { tail -50 /tmp/collector.log; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with: {name: "collect-${{ matrix.name }}", path: out, if-no-files-found: error, retention-days: 30}
