@@ -1,6 +1,6 @@
 """Run custom checks in one Safari. Usage: checks.py stable|tp CHECKS.json OUT.json
 CHECKS.json: [{"key": ..., "name": ..., "js": body of an async function (t) {...}, "isolated": optional bool}]. The function returns true, false or an explanation."""
-import http.server, json, os, ssl, sys, threading, time, urllib.parse, mimetypes
+import http.server, json, os, socketserver, ssl, sys, threading, time, urllib.parse, mimetypes
 import native
 from wd import Session, WDError, browser_info
 PORT, HITS = 8444, {}
@@ -44,8 +44,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError): pass
     do_POST = do_HEAD = do_PUT = do_OPTIONS = do_GET
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):   # without the usual host name lookup, which makes macOS ask for local network access
+        socketserver.TCPServer.server_bind(self); self.server_name, self.server_port = 'localhost', self.server_address[1]
+
 def serve(tls=True):
-    s = http.server.ThreadingHTTPServer(('localhost', PORT), Handler); s.daemon_threads = True
+    s = Server(('localhost', PORT), Handler); s.daemon_threads = True
     if tls:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain('/tmp/cert/cert.pem', '/tmp/cert/key.pem')
         s.socket = ctx.wrap_socket(s.socket, server_side=True, do_handshake_on_connect=False)
@@ -105,7 +109,9 @@ def main():
     for i, c in enumerate(checks):
         runs = [{'value': r.get('value'), 'error': r.get('error'), 'log': r.get('log') or []} for r in answers[2 * i:2 * i + 2]]
         same = json.dumps(runs[0]['value']) == json.dumps(runs[1]['value']); v = runs[0]['value']
-        rows.append({'key': c['key'], 'name': c.get('name', ''), 'result': v if same and isinstance(v, bool) else None, 'stable': same, 'value': v, 'error': runs[0]['error'] or runs[1]['error'], 'runs': runs})
+        # A pass that the harness lost says nothing; two real answers have to agree.
+        real = [r['value'] for r in runs if not r['error']]; agreed = real[0] if real and all(x is real[0] for x in real) and isinstance(real[0], bool) else None
+        rows.append({'key': c['key'], 'name': c.get('name', ''), 'result': agreed, 'stable': same, 'value': v, 'error': runs[0]['error'] or runs[1]['error'], 'runs': runs})
         print(f"{c['key']} | {c.get('name', '')} | {json.dumps([r['value'] for r in runs])[:300]} {rows[-1]['error'] or ''} {runs[0]['log']}"[:600], flush=True)
     json.dump({'environment': info, 'results': rows}, open(dest, 'w'), indent=1)
 if __name__ == '__main__': main()
