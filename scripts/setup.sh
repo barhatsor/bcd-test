@@ -33,3 +33,4 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout key.pem -out cert.pem
   -addext "subjectAltName=DNS:localhost" -addext "extendedKeyUsage=serverAuth" -addext "basicConstraints=critical,CA:TRUE" 2>/dev/null
 sudo security authorizationdb write com.apple.trust-settings.admin allow || true
 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain cert.pem
+cd "$OLDPWD" && swiftc -O scripts/pointer.swift -o /tmp/pointer   # slow the first time, so not during a check
