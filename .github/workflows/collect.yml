@@ -2,6 +2,8 @@ name: collect
 run-name: collect
 on:
   workflow_dispatch:
+    inputs:
+      os: {description: "runner label", required: false, type: choice, default: macos-26-intel, options: [macos-26-intel, macos-26, xcode-27]}
 permissions: {}
 env:
   COLLECTOR_REPO: https://github.com/openwebdocs/mdn-bcd-collector
@@ -12,12 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: tp, os: macos-26, mode: tp, channel: tp}
-          - {name: stable-newest, os: macos-26, mode: stable-update, channel: stable}
-          - {name: stable-image, os: macos-26, mode: stable, channel: stable}
-          - {name: stable-macos27, os: xcode-27, mode: stable, channel: stable}
+          - {name: tp, mode: tp, channel: tp}
+          - {name: stable, mode: stable-update, channel: stable}
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ inputs.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7

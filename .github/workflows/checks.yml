@@ -5,6 +5,7 @@ on:
     inputs:
       checks: {description: "gzip+base64 of a JSON list of {key, name, js}", required: true, type: string}
       tag: {description: "label for this run", required: false, type: string}
+      os: {description: "runner label", required: false, type: choice, default: macos-26-intel, options: [macos-26-intel, macos-26, xcode-27]}
 permissions: {}
 jobs:
   checks:
@@ -15,7 +16,7 @@ jobs:
           - {name: tp, mode: tp, channel: tp}
           - {name: stable, mode: stable-update, channel: stable}
     name: ${{ matrix.name }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
