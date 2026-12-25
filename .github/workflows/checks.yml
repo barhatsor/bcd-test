@@ -35,4 +35,5 @@ jobs:
           mkdir -p out && printf %s "$CHECKS" | base64 -d | gunzip > checks.json
           python3 scripts/checks.py ${{ matrix.channel }} checks.json out/${{ matrix.name }}.json
       - uses: actions/upload-artifact@v7
-        with: {name: "checks-${{ matrix.name }}", path: out, if-no-files-found: error, retention-days: 30}
+        if: always()
+        with: {name: "checks-${{ matrix.name }}", path: out, if-no-files-found: warn, retention-days: 30}

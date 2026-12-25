@@ -31,12 +31,12 @@ def driver_path(tp):
     return STP + '/Contents/MacOS/safaridriver' if tp else '/usr/bin/safaridriver'
 
 class Session:
-    def __init__(self, tp, port=4460):
+    def __init__(self, tp, port=4460, attempts=4):
         self.tp, self.port, self.id = tp, port, None
         self.proc = subprocess.Popen([driver_path(tp), '-p', str(port)])
         time.sleep(2)
         last = None
-        for attempt in range(4):
+        for attempt in range(attempts):
             for name in (['Safari Technology Preview', 'safari'] if tp else ['safari']):
                 try:
                     r = self.call('POST', '/session', {'capabilities': {'alwaysMatch': {'browserName': name}}}, timeout=90)

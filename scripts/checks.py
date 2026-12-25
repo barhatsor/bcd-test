@@ -1,10 +1,14 @@
 """Run custom checks in one Safari. Usage: checks.py stable|tp CHECKS.json OUT.json
 CHECKS.json: [{"key": ..., "name": ..., "js": body of an async function (t) {...}, "isolated": optional bool}]. The function returns true, false or an explanation."""
 import http.server, json, os, ssl, sys, threading, time, urllib.parse, mimetypes
+import native
 from wd import Session, WDError, browser_info
 PORT, HITS = 8444, {}
+POST = {}   # path -> function(body) -> answer, for pages that report back by themselves
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.environ.get('STATIC', '')  # the collector's static folder, for sample media under /resources/
+
+CORS = [('Access-Control-Allow-Origin', '*'), ('Access-Control-Allow-Headers', '*')]
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -23,7 +27,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0); posted = self.rfile.read(n) if n else b''
         u = urllib.parse.urlsplit(self.path); q = dict(urllib.parse.parse_qsl(u.query, keep_blank_values=True))
         try:
-            if u.path == '/echo':    # any response the check asks for; counts requests per id
+            if self.command == 'OPTIONS': self.reply('', 'text/plain', CORS)
+            elif u.path in POST: self.reply(json.dumps(POST[u.path](json.loads(posted))), 'application/json', CORS)
+            elif u.path == '/echo':    # any response the check asks for; counts requests per id
                 HITS.setdefault(q.get('id', ''), []).append({'method': self.command, 'headers': dict(self.headers), 'body': posted.decode('utf-8', 'replace')[:4000]})
                 time.sleep(min(float(q.get('delay', 0)), 10000) / 1000)
                 self.reply(q.get('body', ''), q.get('type', 'text/plain'), json.loads(q.get('headers', '[]')), int(q.get('status', 200)))
@@ -36,7 +42,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(open(STATIC + u.path, 'rb').read(), mimetypes.guess_type(u.path)[0] or 'application/octet-stream')
             else: self.reply('not found', 'text/plain', status=404)
         except (BrokenPipeError, ConnectionResetError): pass
-    do_POST = do_HEAD = do_PUT = do_GET
+    do_POST = do_HEAD = do_PUT = do_OPTIONS = do_GET
 
 def serve(tls=True):
     s = http.server.ThreadingHTTPServer(('localhost', PORT), Handler); s.daemon_threads = True
@@ -68,27 +74,38 @@ def run_one(s, c, limit=30):
         time.sleep(0.05)
     return {'done': True, 'value': None, 'error': f'no answer within {limit} s'}
 
+def by_webdriver(tp, checks, info):
+    s, out = Session(tp, attempts=1), []
+    for c in checks:
+        t0 = time.time()
+        try:
+            if s is None: s = Session(tp)
+            r = run_one(s, c)
+        except Exception as e:
+            r = {'value': None, 'error': 'driver: ' + repr(e)[:400]}
+            try: s and s.quit()
+            except Exception: pass
+            s = None
+        out.append(r)
+    if s: s.quit()
+    return out
+
 def main():
     channel, src, dest = sys.argv[1:4]; tp = channel == 'tp'; checks = json.load(open(src)); serve()
-    info = browser_info(tp); print(json.dumps(info), flush=True); s = None; rows = []
-    for c in checks:
-        runs = []
-        for _ in range(2):   # twice, so that flaky checks show
-            t0 = time.time()
-            try:
-                if s is None: s = Session(tp)
-                r = run_one(s, c)
-                if 'ua' not in info: info['ua'] = s.js('return navigator.userAgent'); info['secure'] = s.js('return isSecureContext')
-            except Exception as e:
-                r = {'value': None, 'error': 'driver: ' + repr(e)[:400]}
-                try: s and s.quit()
-                except Exception: pass
-                s = None
-            runs.append({'value': r.get('value'), 'error': r.get('error'), 'log': r.get('log') or [], 'ms': round((time.time() - t0) * 1000)})
-        same = json.dumps(runs[0]['value']) == json.dumps(runs[1]['value'])
-        v = runs[0]['value']
+    info = browser_info(tp); print(json.dumps(info), flush=True)
+    twice = [c for c in checks for _ in range(2)]   # twice, so that flaky checks show
+    try: answers = by_webdriver(tp, twice, info); info['transport'] = 'safaridriver'
+    except WDError as e:
+        print('safaridriver is not usable, opening the app instead:', str(e)[:300], flush=True)
+        info['transport'] = 'app'; run = native.Runner(tp, twice, f'https://localhost:{PORT}')
+        for path in ('/take', '/answer', '/native'): POST[path] = lambda body, path=path: run.post(path, body)
+        try: answers = run.run()
+        finally: info['processes'] = native.processes(); native.screenshot(os.path.join(os.path.dirname(dest) or '.', f'screen-{channel}.png'))
+    rows = []
+    for i, c in enumerate(checks):
+        runs = [{'value': r.get('value'), 'error': r.get('error'), 'log': r.get('log') or []} for r in answers[2 * i:2 * i + 2]]
+        same = json.dumps(runs[0]['value']) == json.dumps(runs[1]['value']); v = runs[0]['value']
         rows.append({'key': c['key'], 'name': c.get('name', ''), 'result': v if same and isinstance(v, bool) else None, 'stable': same, 'value': v, 'error': runs[0]['error'] or runs[1]['error'], 'runs': runs})
-        print(f"{c['key']} | {c.get('name', '')} | {json.dumps([r['value'] for r in runs])[:300]} {rows[-1]['error'] or ''}", flush=True)
-    if s: s.quit()
+        print(f"{c['key']} | {c.get('name', '')} | {json.dumps([r['value'] for r in runs])[:300]} {rows[-1]['error'] or ''} {runs[0]['log']}"[:600], flush=True)
     json.dump({'environment': info, 'results': rows}, open(dest, 'w'), indent=1)
 if __name__ == '__main__': main()

@@ -31,10 +31,11 @@
     pixels: async () => {
       await t.frame();
       const png = await new Promise((ok, no) => { const id = ++seq; acted[id] = (e, v) => e ? no(new Error('screenshot failed: ' + e)) : ok(v); pending = {id, screenshot: true}; });
-      const img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode();
+      const o = typeof png === 'string' ? {png, x: 0, y: 0, width: innerWidth} : png;   // WebDriver pictures the viewport, the native way the whole screen
+      const img = new Image(); img.src = 'data:image/png;base64,' + o.png; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-      const g = c.getContext('2d'); g.drawImage(img, 0, 0); const k = img.width / innerWidth;
-      return {at: (x, y) => [...g.getImageData(Math.floor(x * k), Math.floor(y * k), 1, 1).data], scale: k};
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0); const k = img.width / o.width;
+      return {at: (x, y) => [...g.getImageData(Math.floor((x + o.x) * k), Math.floor((y + o.y) * k), 1, 1).data], scale: k};
     },
     click: (p) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(p), {type: 'pointerDown', button: 0}, {type: 'pointerUp', button: 0}]}]),
     move: (p) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(p)]}]),
@@ -49,5 +50,21 @@
     try { new AsyncFunction('t', js)(t).then((v) => finish(v), (e) => finish(null, String(e && e.name ? e.name + ': ' + e.message : e))); }
     catch (e) { finish(null, 'does not compile: ' + e); }
   };
+  // Without WebDriver the page fetches its own check and reports back.
+  const i = new URLSearchParams(location.search).get('i');
+  if (i !== null) (async () => {
+    const post = async (path, body) => (await fetch(path, {method: 'POST', body: JSON.stringify(body)})).json();
+    const {js} = await post('/take', {i: +i}); if (js === null) return;
+    if (document.readyState !== 'complete') await new Promise((r) => addEventListener('load', r));
+    window.__start(js); const end = Date.now() + 30000; let r = null;
+    while (Date.now() < end) {
+      r = window.__poll();
+      if (r && r.done) break;
+      if (r) { const a = await post('/native', {...r, view: {x: screenX, y: screenY + outerHeight - innerHeight, width: screen.width}}); window.__acted(r.id, a.error, a.value); }
+      r = null; await new Promise((f) => setTimeout(f, 30));
+    }
+    const {next} = await post('/answer', {i: +i, r: r || {value: null, error: 'no answer within 30 s', log}});
+    if (next) location.replace(next); else document.title = 'finished';
+  })();
 })();
 </script>

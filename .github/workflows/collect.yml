@@ -31,6 +31,8 @@ jobs:
           git fetch -q --depth 1 "$COLLECTOR_REPO" "$COLLECTOR_SHA" && git checkout -q FETCH_HEAD
           npm ci --ignore-scripts --no-audit --no-fund >/dev/null
           cp secrets.sample.json secrets.json   # placeholders only; nothing is exported anywhere
+          cp ../scripts/auto.js ../scripts/controls.js static/
+          echo '<script src="/auto.js"></script>' >> views/tests.ejs
           npx tsx test-builder/index.ts & npx tsx prepare-resources.ts & wait
           ls -la tests.json generated
       - name: Set up the browser
@@ -41,4 +43,5 @@ jobs:
           for i in $(seq 60); do curl -sfk -o /dev/null https://localhost:8443/ && break; sleep 1; done
           mkdir -p out && python3 scripts/collect.py ${{ matrix.channel }} out/${{ matrix.name }}.json || { tail -50 /tmp/collector.log; exit 1; }
       - uses: actions/upload-artifact@v7
-        with: {name: "collect-${{ matrix.name }}", path: out, if-no-files-found: error, retention-days: 30}
+        if: always()
+        with: {name: "collect-${{ matrix.name }}", path: out, if-no-files-found: warn, retention-days: 30}

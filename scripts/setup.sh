@@ -21,6 +21,9 @@ if [ "$mode" = tp ]; then
   sudo installer -pkg "$pkg" -target LocalSystem
   hdiutil detach "$mnt" >/dev/null || true
   sudo "/Applications/Safari Technology Preview.app/Contents/MacOS/safaridriver" --enable
+  # The runner image does the same for stable Safari.
+  mkdir -p "$HOME/Library/WebDriver"
+  /usr/libexec/PlistBuddy -c 'add AllowRemoteAutomation bool true' "$HOME/Library/WebDriver/com.apple.SafariTechnologyPreview.plist" || true
 else
   sudo safaridriver --enable
 fi
