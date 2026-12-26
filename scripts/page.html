@@ -37,6 +37,8 @@
       const g = c.getContext('2d'); g.drawImage(img, 0, 0); const k = img.width / o.width;
       return {at: (x, y) => [...g.getImageData(Math.floor((x + o.x) * k), Math.floor((y + o.y) * k), 1, 1).data], scale: k};
     },
+    // A WebDriver command, for example POST /webauthn/authenticator for a virtual passkey device. Resolves to its answer.
+    driver: (method, path, body) => new Promise((ok, no) => { const id = ++seq; acted[id] = (e, v) => e ? no(new Error('driver command failed: ' + e)) : ok(v); pending = {id, driver: [method, path, body ?? null]}; }),
     click: (p) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(p), {type: 'pointerDown', button: 0}, {type: 'pointerUp', button: 0}]}]),
     move: (p) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(p)]}]),
     drag: (...stops) => t.actions([{type: 'pointer', id: 'mouse', parameters: {pointerType: 'mouse'}, actions: [move(stops[0]), {type: 'pointerDown', button: 0}, {type: 'pause', duration: 200}, ...stops.slice(1).map((p) => move(p, 300)), {type: 'pause', duration: 200}, {type: 'pointerUp', button: 0}]}]),

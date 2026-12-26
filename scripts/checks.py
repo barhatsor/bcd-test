@@ -69,6 +69,12 @@ def run_one(s, c, limit=30):
             except WDError as e: err = str(e)
             s.js('window.__acted(arguments[0], arguments[1], arguments[2])', r['id'], err, png)
             continue
+        if r and r.get('driver'):   # any other WebDriver command
+            err = val = None; method, path, body = r['driver']
+            try: val = s.call(method, path, body, timeout=20)
+            except WDError as e: err = str(e)
+            s.js('window.__acted(arguments[0], arguments[1], arguments[2])', r['id'], err, val)
+            continue
         if r and r.get('actions') is not None:   # trusted input, performed by WebDriver
             err = None
             try: s.call('POST', '/actions', {'actions': r['actions']}, timeout=20)
