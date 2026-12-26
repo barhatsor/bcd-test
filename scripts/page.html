@@ -45,6 +45,7 @@
     keys: (s) => t.actions([{type: 'key', id: 'keyboard', actions: [...s].flatMap((c) => [{type: 'keyDown', value: c}, {type: 'keyUp', value: c}])}]),
   };
   window.__poll = () => { if (state) return state; if (pending) { const p = pending; pending = null; return p; } return null; };
+  window.__log = () => log;
   window.__acted = (id, err, value) => { const f = acted[id]; delete acted[id]; if (f) f(err, value); };
   window.__start = (js) => {
     const finish = (value, error) => { state = {done: true, value: error ? null : plain(value), error: error || null, log}; };

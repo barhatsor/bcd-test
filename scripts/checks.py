@@ -82,7 +82,9 @@ def run_one(s, c, limit=30):
             s.js('window.__acted(arguments[0], arguments[1])', r['id'], err)
             continue
         time.sleep(0.05)
-    return {'done': True, 'value': None, 'error': f'no answer within {limit} s'}
+    try: log = s.js('return window.__log()')   # shows how far the check got
+    except WDError: log = []
+    return {'done': True, 'value': None, 'error': f'no answer within {limit} s', 'log': log}
 
 def by_webdriver(tp, checks, info):
     s, out = Session(tp, attempts=1), []
