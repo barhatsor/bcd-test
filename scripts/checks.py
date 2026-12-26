@@ -101,7 +101,9 @@ def by_webdriver(tp, checks, info):
     return out
 
 def main():
-    channel, src, dest = sys.argv[1:4]; tp = channel == 'tp'; checks = json.load(open(src)); serve()
+    channel, src, dest = sys.argv[1:4]; tp = channel == 'tp'; checks = json.load(open(src))
+    if any("'/peer'" in c['js'] for c in checks): import peer; POST['/peer'] = peer.answer   # needs the aiortc package
+    serve()
     info = browser_info(tp); print(json.dumps(info), flush=True)
     twice = [c for c in checks for _ in range(2)]   # twice, so that flaky checks show
     try: answers = by_webdriver(tp, twice, info); info['transport'] = 'safaridriver'

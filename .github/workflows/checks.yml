@@ -33,7 +33,8 @@ jobs:
           STATIC: ${{ github.workspace }}/collector/static
         run: |
           mkdir -p out && printf %s "$CHECKS" | base64 -d | gunzip > checks.json
-          python3 scripts/checks.py ${{ matrix.channel }} checks.json out/${{ matrix.name }}.json
+          PY=python3; if grep -q "'/peer'" checks.json; then python3 -m venv .venv && .venv/bin/pip install -q aiortc==1.18.0; PY=.venv/bin/python3; fi
+          $PY scripts/checks.py ${{ matrix.channel }} checks.json out/${{ matrix.name }}.json
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "checks-${{ matrix.name }}", path: out, if-no-files-found: warn, retention-days: 30}
